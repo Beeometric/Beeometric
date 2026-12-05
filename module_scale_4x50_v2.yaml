@@ -1,0 +1,376 @@
+# =================================================================
+# MODULE: SCALE (4x50kg bathroom-scale load cells) V2 - RUNTIME CALIBRATION
+# PINOUT: HX711 DAT/DL = 16, CLK = 4
+#
+# DOCUMENTATION:
+# - The HX711 reading is published unconverted as "Weight Raw" (diagnostic).
+# - Calibration is done on the rig (web page or Home Assistant), not at
+#   compile time. It is stored on the rig and survives firmware updates.
+#   1. Turn on "Unlock Calibration (5 min)".
+#   2. Empty scale -> press "Calibrate Zero".
+#   3. Enter "Calibration Weight 1 (kg)", put that weight on the scale,
+#      wait ~15 s for a new reading -> press "Calibrate Weight 1".
+#   4. Optional: same with "Calibration Weight 2 (kg)" / "Calibrate Weight 2".
+#   5. Tare the scale again (the old tare is based on the old calibration).
+#   Known raw values can also be typed into "Calibration Raw 0/1/2".
+#   Set a calibration weight to 0 to disable that point.
+# - The kg value is a least-squares line through the points (scale_calibration.h).
+#   With fewer than 2 points the rig is uncalibrated: no weight is reported.
+# - Taring is done by the script tare_scale, used by both the HA button
+#   and the long press on the display button.
+# =================================================================
+
+esphome:
+  includes:
+    - scale_calibration.h
+
+globals:
+  # Calibrated weight (kg) at the moment of taring
+  - id: weight_offset
+    type: float
+    restore_value: yes
+    initial_value: '0.0'
+  # Outside temperature at the moment of taring. NAN = unknown, which turns
+  # temperature compensation off until the next tare.
+  - id: tare_temp
+    type: float
+    restore_value: yes
+    initial_value: 'NAN'
+  # Result of the last tare attempt (read by the display)
+  - id: last_tare_ok
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+  # --- Calibration points (stored by id: survive updates and renames) ---
+  # NAN = not set
+  - id: cal_raw_0
+    type: float
+    restore_value: yes
+    initial_value: 'NAN'
+  - id: cal_raw_1
+    type: float
+    restore_value: yes
+    initial_value: 'NAN'
+  - id: cal_kg_1
+    type: float
+    restore_value: yes
+    initial_value: '0.0'
+  - id: cal_raw_2
+    type: float
+    restore_value: yes
+    initial_value: 'NAN'
+  - id: cal_kg_2
+    type: float
+    restore_value: yes
+    initial_value: '0.0'
+
+sensor:
+  # Raw HX711 reading (median-filtered, not converted to kg)
+  - platform: hx711
+    name: "${friendly_name} Weight Raw"
+    id: hx711_raw
+    dout_pin: GPIO16
+    clk_pin: GPIO4
+    update_interval: 5s
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    filters:
+      - median:
+          window_size: 5
+          send_every: 3
+          send_first_at: 3
+
+  # The raw reading converted to kg with the stored calibration
+  # (NAN if the rig is not calibrated)
+  - platform: copy
+    source_id: hx711_raw
+    id: raw_hive_weight
+    internal: true
+    unit_of_measurement: kg
+    filters:
+      - lambda: |-
+          auto f = scale_cal::fit(id(cal_raw_0), id(cal_raw_1), id(cal_kg_1), id(cal_raw_2), id(cal_kg_2));
+          if (!f.ok) return NAN;
+          return (float) (f.k * x + f.b);
+    on_value:
+      then:
+        - component.update: hive_weight
+
+  # Final hive weight: tared and temperature compensated.
+  # Updated only when a new reading arrives (every 15 s).
+  - platform: template
+    name: "${friendly_name} Weight"
+    id: hive_weight
+    unit_of_measurement: kg
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+    lambda: |-
+      float weight = id(raw_hive_weight).state - id(weight_offset);
+      // Temperature compensation only when the outside temperature and the
+      // tare temperature are valid numbers. A failed Dallas sensor reports NaN,
+      // which would otherwise turn the whole weight into NaN.
+      float t_ext = id(Temp_ext).state;
+      if (id(Temp_ext).has_state() && !std::isnan(t_ext) && !std::isnan(id(tare_temp))) {
+        weight += (t_ext - id(tare_temp)) * id(temp_comp_factor).state;
+      }
+      return weight;
+
+text_sensor:
+  # Shows whether the scale is calibrated, and with how many points
+  - platform: template
+    name: "${friendly_name} Calibration Status"
+    id: calibration_status
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      auto f = scale_cal::fit(id(cal_raw_0), id(cal_raw_1), id(cal_kg_1), id(cal_raw_2), id(cal_kg_2));
+      if (!f.ok) return std::string("Not calibrated");
+      char buf[64];
+      snprintf(buf, sizeof(buf), "Calibrated, %d points (%.3f g/count)", f.points, f.k * 1000.0);
+      return std::string(buf);
+
+number:
+  - platform: template
+    name: "${friendly_name} Temp Compensation"
+    id: temp_comp_factor
+    min_value: -0.20
+    max_value: 0.20
+    step: 0.001
+    initial_value: 0.01
+    restore_value: true
+    optimistic: true
+    mode: box
+
+  # --- Calibration: known weights (kg). 0 = point not used. ---
+  - platform: template
+    name: "${friendly_name} Calibration Weight 1 (kg)"
+    id: cal_kg_1_number
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.01
+    unit_of_measurement: kg
+    lambda: 'return id(cal_kg_1);'
+    set_action:
+      - lambda: |-
+          if (!id(unlock_calibration).state) { ESP_LOGW("calibration", "Locked: turn on 'Unlock Calibration' first"); return; }
+          id(cal_kg_1) = x;
+          ESP_LOGI("calibration", "Calibration weight 1 set to %.2f kg", x);
+      - script.execute: calibration_changed
+
+  - platform: template
+    name: "${friendly_name} Calibration Weight 2 (kg)"
+    id: cal_kg_2_number
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 500
+    step: 0.01
+    unit_of_measurement: kg
+    lambda: 'return id(cal_kg_2);'
+    set_action:
+      - lambda: |-
+          if (!id(unlock_calibration).state) { ESP_LOGW("calibration", "Locked: turn on 'Unlock Calibration' first"); return; }
+          id(cal_kg_2) = x;
+          ESP_LOGI("calibration", "Calibration weight 2 set to %.2f kg", x);
+      - script.execute: calibration_changed
+
+  # --- Calibration: stored raw values. Set by the Calibrate buttons, or typed in. ---
+  - platform: template
+    name: "${friendly_name} Calibration Raw 0"
+    id: cal_raw_0_number
+    entity_category: config
+    mode: box
+    min_value: -8388608
+    max_value: 8388607
+    step: 1
+    lambda: 'if (std::isnan(id(cal_raw_0))) return {}; return id(cal_raw_0);'
+    set_action:
+      - lambda: |-
+          if (!id(unlock_calibration).state) { ESP_LOGW("calibration", "Locked: turn on 'Unlock Calibration' first"); return; }
+          id(cal_raw_0) = x;
+          ESP_LOGI("calibration", "Raw value for 0 kg set to %.0f", x);
+      - script.execute: calibration_changed
+
+  - platform: template
+    name: "${friendly_name} Calibration Raw 1"
+    id: cal_raw_1_number
+    entity_category: config
+    mode: box
+    min_value: -8388608
+    max_value: 8388607
+    step: 1
+    lambda: 'if (std::isnan(id(cal_raw_1))) return {}; return id(cal_raw_1);'
+    set_action:
+      - lambda: |-
+          if (!id(unlock_calibration).state) { ESP_LOGW("calibration", "Locked: turn on 'Unlock Calibration' first"); return; }
+          id(cal_raw_1) = x;
+          ESP_LOGI("calibration", "Raw value for weight 1 set to %.0f", x);
+      - script.execute: calibration_changed
+
+  - platform: template
+    name: "${friendly_name} Calibration Raw 2"
+    id: cal_raw_2_number
+    entity_category: config
+    mode: box
+    min_value: -8388608
+    max_value: 8388607
+    step: 1
+    lambda: 'if (std::isnan(id(cal_raw_2))) return {}; return id(cal_raw_2);'
+    set_action:
+      - lambda: |-
+          if (!id(unlock_calibration).state) { ESP_LOGW("calibration", "Locked: turn on 'Unlock Calibration' first"); return; }
+          id(cal_raw_2) = x;
+          ESP_LOGI("calibration", "Raw value for weight 2 set to %.0f", x);
+      - script.execute: calibration_changed
+
+script:
+  # Tares the scale. Only accepts a valid weight reading, and stores the
+  # outside temperature (or NAN if unknown). Sets last_tare_ok.
+  - id: tare_scale
+    then:
+      - if:
+          condition:
+            lambda: 'return id(raw_hive_weight).has_state() && !std::isnan(id(raw_hive_weight).state);'
+          then:
+            - lambda: |-
+                id(weight_offset) = id(raw_hive_weight).state;
+                float t = id(Temp_ext).state;
+                id(tare_temp) = (id(Temp_ext).has_state() && !std::isnan(t)) ? t : NAN;
+                id(last_tare_ok) = true;
+            - component.update: hive_weight
+            - logger.log: "Vågen har tarerats framgångsrikt (med temperatur-nollpunkt)."
+          else:
+            - lambda: 'id(last_tare_ok) = false;'
+            - logger.log:
+                level: WARN
+                format: "Tarering misslyckades: ingen giltig vågavläsning."
+
+  # Captures the current raw reading as calibration point 0, 1 or 2
+  - id: capture_calibration_point
+    parameters:
+      point: int
+    then:
+      - lambda: |-
+          if (!id(unlock_calibration).state) {
+            ESP_LOGW("calibration", "Locked: turn on 'Unlock Calibration' first");
+            return;
+          }
+          float raw = id(hx711_raw).state;
+          if (!id(hx711_raw).has_state() || std::isnan(raw)) {
+            ESP_LOGW("calibration", "No valid raw reading - point %d not saved", point);
+            return;
+          }
+          if (point == 1 && !(id(cal_kg_1) > 0)) {
+            ESP_LOGW("calibration", "Enter 'Calibration Weight 1 (kg)' first");
+            return;
+          }
+          if (point == 2 && !(id(cal_kg_2) > 0)) {
+            ESP_LOGW("calibration", "Enter 'Calibration Weight 2 (kg)' first");
+            return;
+          }
+          if (point == 0) id(cal_raw_0) = raw;
+          if (point == 1) id(cal_raw_1) = raw;
+          if (point == 2) id(cal_raw_2) = raw;
+          ESP_LOGI("calibration", "Point %d saved: raw %.0f", point, raw);
+      - script.execute: calibration_changed
+
+  # Refreshes everything that shows the calibration, and logs the result
+  - id: calibration_changed
+    then:
+      - component.update: cal_raw_0_number
+      - component.update: cal_raw_1_number
+      - component.update: cal_raw_2_number
+      - component.update: cal_kg_1_number
+      - component.update: cal_kg_2_number
+      - component.update: calibration_status
+      - lambda: |-
+          auto f = scale_cal::fit(id(cal_raw_0), id(cal_raw_1), id(cal_kg_1), id(cal_raw_2), id(cal_kg_2));
+          if (f.ok) {
+            ESP_LOGI("calibration", "Calibration: %d points, %.6f kg/count, offset %.3f kg. Remember to tare again.",
+                     f.points, f.k, f.b);
+          } else {
+            ESP_LOGW("calibration", "Not calibrated yet (%d usable point(s), need at least 2)", f.points);
+          }
+
+  # Turns the calibration lock off again after 5 minutes
+  - id: calibration_lock_timer
+    mode: restart
+    then:
+      - delay: 5min
+      - switch.turn_off: unlock_calibration
+
+# =================================================================
+# SAFETY LOCKS: Digital padlocks for taring and calibration
+# =================================================================
+switch:
+  - platform: template
+    name: "${friendly_name} Unlock Tare (10s)"
+    id: unlock_tare
+    icon: "mdi:lock-open-alert"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - delay: 10s
+      - switch.turn_off: unlock_tare
+
+  - platform: template
+    name: "${friendly_name} Unlock Calibration (5 min)"
+    id: unlock_calibration
+    icon: "mdi:lock-open-variant"
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - script.execute: calibration_lock_timer
+    on_turn_off:
+      - script.stop: calibration_lock_timer
+
+button:
+  - platform: template
+    name: "${friendly_name} Tare"
+    id: tare_button
+    icon: "mdi:scale-balance"
+    on_press:
+      then:
+        - if:
+            condition:
+              switch.is_on: unlock_tare
+            then:
+              - script.execute: tare_scale
+              - switch.turn_off: unlock_tare
+            else:
+              - logger.log: "Tarering blockerad: Du måste aktivera 'Unlock Tare' först."
+
+  - platform: template
+    name: "${friendly_name} Calibrate Zero"
+    id: calibrate_zero_button
+    icon: "mdi:numeric-0-box-outline"
+    entity_category: config
+    on_press:
+      - script.execute:
+          id: capture_calibration_point
+          point: 0
+
+  - platform: template
+    name: "${friendly_name} Calibrate Weight 1"
+    id: calibrate_weight_1_button
+    icon: "mdi:numeric-1-box-outline"
+    entity_category: config
+    on_press:
+      - script.execute:
+          id: capture_calibration_point
+          point: 1
+
+  - platform: template
+    name: "${friendly_name} Calibrate Weight 2"
+    id: calibrate_weight_2_button
+    icon: "mdi:numeric-2-box-outline"
+    entity_category: config
+    on_press:
+      - script.execute:
+          id: capture_calibration_point
+          point: 2

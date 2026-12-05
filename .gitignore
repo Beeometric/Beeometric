@@ -1,0 +1,6 @@
+# Python virtual environment (ESPHome, PlatformIO)
+.env/
+venv/
+
+# ESPHome build cache (can contain compiled-in keys)
+.esphome/

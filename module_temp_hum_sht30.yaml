@@ -1,0 +1,124 @@
+# =================================================================
+# MODULE: TEMPERATURE & HUMIDITY (V2.1 - SHT30)
+# Documentation:
+# - SHT30 replaces DHT22 for better precision.
+# - SHT30 communicates via I2C (SDA: 21, SCL: 22).
+# - All Dallas sensors (Internal/External) now share pin 26.
+# - The measurement interval is set to 60 seconds for all climate data.
+# - The I2C bus is initialized by common core to avoid a double declaration.
+# =================================================================
+
+# Global variable that stores the sensor order in flash memory
+globals:
+  - id: swap_dallas_sensors
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+
+# Configuration of the OneWire bus for the Dallas sensors
+one_wire:
+  - platform: gpio
+    pin: GPIO26
+    id: dallas_bus
+
+sensor:
+  # SHT30: Humidity and temperature in the upper part of the hive
+  - platform: sht3xd
+    id: sht30_sensor
+    address: 0x44
+    update_interval: 60s
+    # The SHT30 heater has no duty cycle and can only be switched on/off.
+    # Kept off so it doesn't affect the temperature measurement in the hive.
+    heater_enabled: false
+    temperature:
+      name: "${friendly_name} Temp Top"
+      id: temp_Top
+      accuracy_decimals: 2
+    humidity:
+      name: "${friendly_name} Humidity Top"
+      id: hum_Top
+      accuracy_decimals: 1
+
+  # ==========================================
+  # RAW DATA FROM THE DALLAS BUS (Hidden)
+  # ==========================================
+  - platform: dallas_temp
+    one_wire_id: dallas_bus
+    index: 0
+    id: raw_dallas_0
+    internal: true
+    update_interval: 60s
+    on_value:
+      then:
+        - component.update: temp_middle
+        - component.update: Temp_ext
+
+  - platform: dallas_temp
+    one_wire_id: dallas_bus
+    index: 1
+    id: raw_dallas_1
+    internal: true
+    update_interval: 60s
+    on_value:
+      then:
+        - component.update: temp_middle
+        - component.update: Temp_ext
+
+  # ==========================================
+  # SENSORS EXPOSED TO HA (Swappable)
+  # ==========================================
+
+  # Dallas sensor 1: Middle of the hive
+  - platform: template
+    name: "${friendly_name} Temp Middle"
+    id: temp_middle
+    # Updated only when a raw Dallas sensor reads (no own timer)
+    update_interval: never
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+    state_class: "measurement"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(swap_dallas_sensors)) {
+        return id(raw_dallas_1).state;
+      } else {
+        return id(raw_dallas_0).state;
+      }
+
+  # Dallas sensor 2: External ambient temperature
+  - platform: template
+    name: "${friendly_name} Temp Ext"
+    id: Temp_ext
+    # Updated only when a raw Dallas sensor reads (no own timer)
+    update_interval: never
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+    state_class: "measurement"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(swap_dallas_sensors)) {
+        return id(raw_dallas_0).state;
+      } else {
+        return id(raw_dallas_1).state;
+      }
+
+# ==========================================
+# SWITCH TO SWAP THE DALLAS SENSORS
+# ==========================================
+switch:
+  - platform: template
+    name: "${friendly_name} Swap Dallas Sensors"
+    id: switch_swap_dallas
+    icon: "mdi:swap-horizontal"
+    lambda: |-
+      return id(swap_dallas_sensors);
+    turn_on_action:
+      - lambda: 'id(swap_dallas_sensors) = true;'
+      - component.update: temp_middle
+      - component.update: Temp_ext
+      - logger.log: "Dallas-sensorer omkastade: Läge B"
+    turn_off_action:
+      - lambda: 'id(swap_dallas_sensors) = false;'
+      - component.update: temp_middle
+      - component.update: Temp_ext
+      - logger.log: "Dallas-sensorer omkastade: Läge A"

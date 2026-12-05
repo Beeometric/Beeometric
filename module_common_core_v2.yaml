@@ -1,0 +1,82 @@
+# =================================================================
+# MODULE: CORE FUNCTIONS (common_core_v2.yaml)
+# Handles WiFi, OTA, Web Server, API, System diagnostics and I2C
+# =================================================================
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+    version: recommended
+
+esphome:
+  name: ${node_name}
+  friendly_name: ${friendly_name}
+  # Firmware version - shown on the web page, in Home Assistant and in the log.
+  # Bump it for every release that is flashed to the rigs.
+  project:
+    name: "beesensor.rig"
+    version: "2.0.0"
+
+# =================================================================
+# I2C BUS (For SHT30 and OLED display)
+# =================================================================
+i2c:
+  sda: 21
+  scl: 22
+  scan: true
+
+# =================================================================
+# NETWORK (Dynamic handling via Captive Portal)
+# =================================================================
+wifi:
+  # No hard-coded networks! The ESP uses the credentials saved via the Captive Portal.
+  # Access the rig via http://${node_name}.local
+
+  # Open fallback network (no password) for WiFi setup via the Captive Portal
+  ap:
+    ssid: "${friendly_name} Fallback"
+  fast_connect: false
+
+captive_portal:
+
+web_server:
+  port: 80
+
+api:
+  # Never reboot when no Home Assistant is connected (default is 15 min).
+  # Most rigs run without HA and only upload to BEEP.
+  reboot_timeout: 0s
+  encryption:
+    key: "${api_key}"
+
+ota:
+  - platform: esphome
+    password: "${ota_pass}"
+
+logger:
+  level: INFO
+
+# Enables ESPHome's internal diagnostics engine to capture crashes
+debug:
+
+http_request:
+  useragent: CustomUserAgent
+  timeout: 10s
+
+sensor:
+  - platform: wifi_signal
+    name: "${friendly_name} WiFi"
+    id: wifi_rssi
+    update_interval: 60s
+
+  - platform: uptime
+    name: "${friendly_name} Uptime"
+    id: uptime_sensor
+
+text_sensor:
+  # Captures the exact reason why the ESP32 restarted
+  - platform: debug
+    reset_reason:
+      name: "${friendly_name} Last Restart Reason"
+      id: reset_reason_sensor

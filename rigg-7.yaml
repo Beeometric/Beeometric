@@ -1,0 +1,33 @@
+# =================================================================
+# Rigg 7 - MAIN FILE
+# Modular structure
+#
+# All per-hive values (names, keys) are read from ONE file in secrets/.
+# Change the filename below to build for another hive.
+#
+# The scale is calibrated on the rig itself (web page / Home Assistant),
+# see module_scale_4x50_v2.yaml and README.md.
+# =================================================================
+
+# --- SELECT HIVE HERE ---
+substitutions:
+  <<: !include secrets/secrets_laven_1.yaml
+  # The modules use friendly_name, the secrets files call it hive_name
+  friendly_name: ${hive_name}
+
+# --- MODULES TO LOAD ---
+packages:
+  # Core functions (WiFi, Web, OTA)
+  core: !include module_common_core_v2.yaml
+
+  # Temperature and humidity (SHT30 & 2x Dallas on the same bus)
+  temp: !include module_temp_hum_sht30.yaml
+
+  # Scale module for 4x50kg bathroom-scale load cells
+  scale: !include module_scale_4x50_v2.yaml
+
+  # OLED display (all-white) and menu button
+  display: !include module_display_white_v2.yaml
+
+  # BEEP upload with sound analysis (I2S microphone, FFT, peak hold)
+  beep_fft: !include module_beep_fft_v2.yaml

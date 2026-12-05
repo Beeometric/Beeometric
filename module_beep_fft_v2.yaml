@@ -1,0 +1,314 @@
+# =================================================================
+# MODULE: BEEP API UPLOAD WITH SOUND ANALYSIS (FFT) V2
+# =================================================================
+
+esphome:
+  includes:
+    - beep_fft_v2.h
+  libraries:
+    - "kosme/arduinoFFT@2.0.4"
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          beep_fft::init_i2s();
+
+# Global memory with the new bulletproof internal clock
+globals:
+  - id: seconds_since_last_send
+    type: int
+    initial_value: '9999' # High value forces an attempt right at startup
+  # Weight in the last SUCCESSFUL upload (reference for the swarm alarm)
+  - id: last_sent_weight
+    type: float
+    initial_value: '0.0'
+  # Weight in the upload currently in progress
+  - id: pending_weight
+    type: float
+    initial_value: 'NAN'
+  # Retry handling: at most ONE retry per send cycle
+  - id: beep_retry_pending
+    type: bool
+    initial_value: 'false'
+  - id: beep_retry_used
+    type: bool
+    initial_value: 'false'
+  # Swarm alarm: at most ONE extra upload per send cycle
+  - id: alarm_sent_this_cycle
+    type: bool
+    initial_value: 'false'
+
+binary_sensor:
+  # Result of the last BEEP upload (for troubleshooting)
+  - platform: template
+    name: "${friendly_name} BEEP Last Upload OK"
+    id: beep_last_send_ok
+    entity_category: diagnostic
+
+sensor:
+  # FFT BINS
+  - platform: template
+    name: "${friendly_name} Volume RMS"
+    id: volume_rms
+    unit_of_measurement: "dB"
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 1"
+    id: bin_1
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 2"
+    id: bin_2
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 3"
+    id: bin_3
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 4"
+    id: bin_4
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 5"
+    id: bin_5
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 6"
+    id: bin_6
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 7"
+    id: bin_7
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 8"
+    id: bin_8
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 9"
+    id: bin_9
+    accuracy_decimals: 3
+  - platform: template
+    name: "${friendly_name} Bin 10"
+    id: bin_10
+    accuracy_decimals: 3
+
+number:
+  - platform: template
+    name: "${friendly_name} Mic Gain"
+    id: mic_gain
+    min_value: 0.1
+    max_value: 20.0
+    step: 0.1
+    initial_value: 1.0
+    restore_value: true
+    optimistic: true
+    
+  - platform: template
+    name: "${friendly_name} Sound Calibration dB"
+    id: db_offset
+    min_value: -100.0
+    max_value: 100.0
+    step: 0.5
+    initial_value: 0.0
+    restore_value: true
+    optimistic: true
+
+  - platform: template
+    name: "${friendly_name} Send Interval"
+    id: send_interval
+    min_value: 1
+    max_value: 1440
+    step: 1
+    initial_value: 10
+    unit_of_measurement: "min"
+    restore_value: true
+    optimistic: true
+
+  # New slider for the swarm alarm threshold (weight drop)
+  - platform: template
+    name: "${friendly_name} Swarm Alarm Sensitivity"
+    id: alarm_threshold
+    min_value: 0.1
+    max_value: 5.0
+    step: 0.1
+    initial_value: 0.5
+    unit_of_measurement: "kg"
+    restore_value: true
+    optimistic: true
+
+button:
+  - platform: template
+    name: "${friendly_name} Send to BEEP"
+    id: send_button
+    on_press:
+      then:
+        - script.execute: send_to_beep_script
+
+script:
+  # Sends one upload to BEEP. When to send (and retry) is decided by the
+  # 30 s interval below; this script only sends and records the result.
+  - id: send_to_beep_script
+    mode: single
+    then:
+      - lambda: |-
+          // Remember the weight in this upload. It becomes the swarm alarm
+          // reference only if the upload succeeds (and only if it is a number).
+          id(pending_weight) = id(hive_weight).has_state() ? id(hive_weight).state : NAN;
+      - http_request.post:
+          # Public upload endpoint: only needs the hive's beep_key (in the body)
+          url: "https://api.beep.nl/api/sensors"
+          request_headers:
+            Content-Type: application/json
+          body: !lambda |-
+            // Build the JSON string manually to avoid rigid libraries and handle NaN dynamically
+            std::string json = "{";
+            json += "\"key\":\"${beep_key}\",";
+            json += "\"bv\":\"5.0\"";
+
+            // Fetch sensor data
+            float hw = id(hive_weight).state;
+            float tmi = id(temp_middle).state;
+            float tt = id(temp_Top).state;
+            float ht = id(hum_Top).state;
+            float te = id(Temp_ext).state;
+            float rssi = id(wifi_rssi).state;
+            float s_tot = id(volume_rms).state;
+            float b1 = id(bin_1).state;
+            float b2 = id(bin_2).state;
+            float b3 = id(bin_3).state;
+            float b4 = id(bin_4).state;
+            float b5 = id(bin_5).state;
+            float b6 = id(bin_6).state;
+            float b7 = id(bin_7).state;
+            float b8 = id(bin_8).state;
+            float b9 = id(bin_9).state;
+            float b10 = id(bin_10).state;
+
+            // Weight
+            if (!std::isnan(hw)) {
+              char buf[32];
+              sprintf(buf, ",\"weight_kg\":\"%.2f\"", hw);
+              json += buf;
+            }
+
+            // Temp middle (t)
+            if (!std::isnan(tmi)) {
+              char buf[32];
+              sprintf(buf, ",\"t\":\"%.1f\"", tmi);
+              json += buf;
+            }
+
+            // Temp top (t_i)
+            if (!std::isnan(tt)) {
+              char buf[32];
+              sprintf(buf, ",\"t_i\":\"%.1f\"", tt);
+              json += buf;
+            }
+
+            // Humidity top (h)
+            if (!std::isnan(ht)) {
+              char buf[32];
+              sprintf(buf, ",\"h\":\"%.0f\"", ht);
+              json += buf;
+            }
+
+            // Temp external (t_1)
+            if (!std::isnan(te)) {
+              char buf[32];
+              sprintf(buf, ",\"t_1\":\"%.1f\"", te);
+              json += buf;
+            }
+
+            // RSSI
+            if (!std::isnan(rssi)) {
+              char buf[32];
+              sprintf(buf, ",\"rssi\":\"%.0f\"", rssi);
+              json += buf;
+            }
+
+            // Sound volume RMS
+            if (!std::isnan(s_tot)) {
+              char buf[32];
+              sprintf(buf, ",\"s_tot\":\"%.1f\"", s_tot);
+              json += buf;
+            }
+
+            // FFT Bins 1-10
+            if (!std::isnan(b1)) { char buf[32]; sprintf(buf, ",\"s_bin_71_122\":\"%.3f\"", b1); json += buf; }
+            if (!std::isnan(b2)) { char buf[32]; sprintf(buf, ",\"s_bin_122_173\":\"%.3f\"", b2); json += buf; }
+            if (!std::isnan(b3)) { char buf[32]; sprintf(buf, ",\"s_bin_173_224\":\"%.3f\"", b3); json += buf; }
+            if (!std::isnan(b4)) { char buf[32]; sprintf(buf, ",\"s_bin_224_276\":\"%.3f\"", b4); json += buf; }
+            if (!std::isnan(b5)) { char buf[32]; sprintf(buf, ",\"s_bin_276_327\":\"%.3f\"", b5); json += buf; }
+            if (!std::isnan(b6)) { char buf[32]; sprintf(buf, ",\"s_bin_327_378\":\"%.3f\"", b6); json += buf; }
+            if (!std::isnan(b7)) { char buf[32]; sprintf(buf, ",\"s_bin_378_429\":\"%.3f\"", b7); json += buf; }
+            if (!std::isnan(b8)) { char buf[32]; sprintf(buf, ",\"s_bin_429_480\":\"%.3f\"", b8); json += buf; }
+            if (!std::isnan(b9)) { char buf[32]; sprintf(buf, ",\"s_bin_480_532\":\"%.3f\"", b9); json += buf; }
+            if (!std::isnan(b10)) { char buf[32]; sprintf(buf, ",\"s_bin_532_583\":\"%.3f\"", b10); json += buf; }
+
+            json += "}";
+            return json;
+          on_response:
+            then:
+              - lambda: |-
+                  int code = response->status_code;
+                  if (code >= 200 && code < 300) {
+                    ESP_LOGI("beep", "Upload OK (HTTP %d)", code);
+                    if (!std::isnan(id(pending_weight))) id(last_sent_weight) = id(pending_weight);
+                    id(beep_retry_pending) = false;
+                    id(beep_last_send_ok).publish_state(true);
+                    // Sound peaks are reset ONLY after a successful upload
+                    beep_fft::reset_fft_peaks();
+                  } else {
+                    ESP_LOGW("beep", "Upload failed (HTTP %d)", code);
+                    if (!id(beep_retry_used)) { id(beep_retry_used) = true; id(beep_retry_pending) = true; }
+                    id(beep_last_send_ok).publish_state(false);
+                  }
+          on_error:
+            then:
+              - lambda: |-
+                  ESP_LOGW("beep", "Upload failed (no response)");
+                  if (!id(beep_retry_used)) { id(beep_retry_used) = true; id(beep_retry_pending) = true; }
+                  id(beep_last_send_ok).publish_state(false);
+
+interval:
+  - interval: 30s
+    then:
+      # Decides what to send this tick. At most ONE upload per tick, in this order:
+      #   1. REGULAR SEND INTERVAL (via slider) - starts a new send cycle
+      #   2. RETRY - if an upload in this cycle failed (max one retry per cycle)
+      #   3. SWARM ALARM / WEIGHT DROP (via slider) - max one per cycle
+      - lambda: |-
+          id(seconds_since_last_send) += 30;
+          if (!wifi::global_wifi_component->is_connected()) return;
+
+          int target_sec = std::isnan(id(send_interval).state) ? 600 : (int) (id(send_interval).state * 60);
+          float w = id(hive_weight).state;
+          bool weight_ok = id(hive_weight).has_state() && !std::isnan(w);
+
+          if (id(seconds_since_last_send) >= target_sec) {
+            // New send cycle
+            id(seconds_since_last_send) = 0;
+            id(beep_retry_used) = false;
+            id(beep_retry_pending) = false;
+            id(alarm_sent_this_cycle) = false;
+            id(send_to_beep_script).execute();
+          } else if (id(beep_retry_pending)) {
+            id(beep_retry_pending) = false;
+            ESP_LOGI("beep", "Retrying upload");
+            id(send_to_beep_script).execute();
+          } else if (!id(alarm_sent_this_cycle) && weight_ok &&
+                     id(last_sent_weight) > 0.0 &&
+                     (id(last_sent_weight) - w) >= id(alarm_threshold).state) {
+            id(alarm_sent_this_cycle) = true;
+            ESP_LOGW("beep", "Weight drop of %.2f kg - sending extra upload", id(last_sent_weight) - w);
+            id(send_to_beep_script).execute();
+          }
+
+  - interval: 10s
+    then:
+      - if:
+          condition:
+            lambda: 'return id(uptime_sensor).state > 30;'
+          then:
+            - lambda: beep_fft::run_fft_analysis(id(mic_gain).state, id(db_offset).state);

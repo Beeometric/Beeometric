@@ -1,0 +1,158 @@
+# =================================================================
+# MODULE: OLED DISPLAY & MENU, ALL-WHITE (128x64)
+# PINOUT: SDA = 21, SCL = 22, Button = 15 (Pullup)
+# =================================================================
+
+globals:
+  - id: current_page
+    type: int
+    initial_value: '0'
+
+# ESPHome's default character set plus the Swedish letters ÅÄÖ/åäö
+font:
+  - file: "gfonts://Roboto"
+    id: font_header
+    size: 14
+    glyphs: &glyphs ' !"%()+=,-.:/?0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz°ÅÄÖåäö'
+  - file: "gfonts://Roboto"
+    id: font_medium
+    size: 20
+    glyphs: *glyphs
+  - file: "gfonts://Roboto"
+    id: font_large
+    size: 32
+    glyphs: *glyphs
+
+qr_code:
+  - id: rig_qr
+    value: "http://${node_name}.local"
+
+color:
+  - id: color_on
+    white: 100%
+
+binary_sensor:
+  - platform: gpio
+    pin: { number: GPIO15, inverted: true, mode: INPUT_PULLUP }
+    id: display_button
+    name: "${friendly_name} Menu Button"
+    on_click:
+      # SHORT PRESS (Less than 2 seconds): Wakes the display and pages through as usual
+      - min_length: 50ms
+        max_length: 2000ms
+        then:
+          - script.execute: auto_off_timer
+          - lambda: |-
+              if (id(current_page) == 0) {
+                id(current_page) = 5;
+                id(splash_sequence).execute();
+              } else if (id(current_page) != 5) {
+                id(current_page)++;
+                if (id(current_page) > 4) id(current_page) = 1;
+              }
+          - component.update: my_display
+
+      # LONG PRESS (6 to 10 seconds): Performs tare if the software lock is open
+      - min_length: 6000ms
+        max_length: 10000ms
+        then:
+          - script.execute: auto_off_timer
+          - if:
+              condition:
+                switch.is_on: unlock_tare
+              then:
+                # Same tare routine as the HA button (scale module)
+                - script.execute: tare_scale
+                - logger.log: "Fysisk Tara utförd via display-knappen."
+                - switch.turn_off: unlock_tare
+                # Show the result (6 = OK, 7 = failed), then jump to the weight
+                - lambda: 'id(current_page) = id(last_tare_ok) ? 6 : 7;'
+                - component.update: my_display
+                - delay: 3s
+                - lambda: 'id(current_page) = 1;'
+                - component.update: my_display
+              else:
+                - logger.log: "Fysisk Tara blockerad: Lås upp i appen först."
+
+script:
+  - id: auto_off_timer
+    mode: restart
+    then:
+      - delay: 60s
+      - lambda: 'id(current_page) = 0;'
+      - component.update: my_display
+
+  - id: splash_sequence
+    then:
+      - component.update: my_display
+      - delay: 3s
+      - lambda: 'id(current_page) = 1;'
+      - component.update: my_display
+
+display:
+  - platform: ssd1306_i2c
+    model: "SSD1306 128x64"
+    address: 0x3C
+    update_interval: 2s
+    id: my_display
+    lambda: |-
+      // Page 0 = display "off". But if the rig has no WiFi and its fallback
+      // network is up, show WiFi setup instructions instead of a black screen.
+      // A button press still shows the normal pages; after the auto-off
+      // timer the instructions come back.
+      if (id(current_page) == 0) {
+        if (!wifi::global_wifi_component->is_connected() &&
+            wifi::global_wifi_component->is_ap_active()) {
+          it.print(64, 0, id(font_header), id(color_on), TextAlign::TOP_CENTER, "INGET WIFI");
+          it.line(0, 16, 127, 16, id(color_on));
+          it.print(64, 18, id(font_header), id(color_on), TextAlign::TOP_CENTER, "Anslut till:");
+          it.print(64, 33, id(font_header), id(color_on), TextAlign::TOP_CENTER, "${friendly_name} Fallback");
+          it.print(64, 48, id(font_header), id(color_on), TextAlign::TOP_CENTER, "sedan 192.168.4.1");
+        }
+        return;
+      }
+
+      // =================================================================
+      // NORMAL MODE: Shows the regular menus
+      // =================================================================
+      if (id(current_page) == 5) {
+        it.print(64, 32, id(font_medium), id(color_on), TextAlign::CENTER, "${friendly_name}");
+        return;
+      }
+      // Page 6: Temporary tare confirmation
+      if (id(current_page) == 6) {
+        it.print(64, 32, id(font_medium), id(color_on), TextAlign::CENTER, "TARERAD");
+        return;
+      }
+      // Page 7: Tare failed (no valid weight reading)
+      if (id(current_page) == 7) {
+        it.print(64, 32, id(font_medium), id(color_on), TextAlign::CENTER, "TARA FEL");
+        return;
+      }
+      if (id(current_page) == 1) {
+        it.print(64, 0, id(font_header), id(color_on), TextAlign::TOP_CENTER, "VIKT");
+        it.line(0, 16, 127, 16, id(color_on));
+        // "--" when there is no valid weight (e.g. the scale is not calibrated)
+        if (!id(hive_weight).has_state() || std::isnan(id(hive_weight).state)) {
+          it.print(64, 20, id(font_large), id(color_on), TextAlign::TOP_CENTER, "--");
+        } else {
+          it.printf(64, 20, id(font_large), id(color_on), TextAlign::TOP_CENTER, "%.2f", id(hive_weight).state);
+        }
+      }
+      if (id(current_page) == 2) {
+        it.print(64, 0, id(font_header), id(color_on), TextAlign::TOP_CENTER, "TEMPERATUR");
+        it.line(0, 16, 127, 16, id(color_on));
+        if (id(temp_Top).has_state()) it.printf(0, 20, id(font_medium), id(color_on), TextAlign::TOP_LEFT, "Topp: %.1f", id(temp_Top).state);
+        if (id(temp_middle).has_state()) it.printf(0, 42, id(font_medium), id(color_on), TextAlign::TOP_LEFT, "Mitt: %.1f", id(temp_middle).state);
+      }
+      if (id(current_page) == 3) {
+        it.print(64, 0, id(font_header), id(color_on), TextAlign::TOP_CENTER, "STATUS");
+        it.line(0, 16, 127, 16, id(color_on));
+        // The voltage line has been removed. Only the WiFi strength is shown.
+        if (id(wifi_rssi).has_state()) it.printf(0, 20, id(font_medium), id(color_on), TextAlign::TOP_LEFT, "WiFi: %.0f dBm", id(wifi_rssi).state);
+      }
+      if (id(current_page) == 4) {
+        // The QR code is scaled up to size 2 and centered on the white display without a header.
+        // Y=0 and X=34 (64-30) gives good centering for a 58x58 QR code on a 128x64 display.
+        it.qr_code(34, 0, id(rig_qr), id(color_on), 2);
+      }

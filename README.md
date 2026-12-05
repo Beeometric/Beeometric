@@ -1,0 +1,140 @@
+# Beesensor Rig
+
+A sensor rig that monitors honey bee hives. It measures hive weight, temperature,
+humidity and sound, and sends the data to the [BEEP](https://beep.nl) platform
+and to Home Assistant.
+
+The firmware is built with [ESPHome](https://esphome.io).
+
+## Purpose
+
+- Track hive weight over time (nectar flow, winter stores, swarming).
+- Track the climate inside and outside the hive.
+- Measure hive sound (volume and frequency bands) as an indicator of colony activity.
+- Raise a swarm alarm when the weight suddenly drops.
+
+## Hardware
+
+| Part | Function | Connection |
+|---|---|---|
+| ESP32 DevKit (`esp32dev`) | Microcontroller with WiFi | – |
+| 4 × 50 kg load cells + HX711 | Hive weight | DOUT GPIO16, CLK GPIO4 |
+| SHT30 | Temperature and humidity, top of hive | I2C 0x44 (SDA 21, SCL 22) |
+| 2 × DS18B20 | Temperature, middle of hive and outside | OneWire GPIO26 |
+| I2S MEMS microphone (e.g. INMP441) | Hive sound, FFT analysis | SCK GPIO32, WS GPIO25, SD GPIO33 |
+| SSD1306 OLED 128×64 | Local display | I2C 0x3C (SDA 21, SCL 22) |
+| Push button | Display menu / tare | GPIO15 (to GND) |
+
+### Wiring
+
+```mermaid
+flowchart LR
+    subgraph ESP["ESP32 DevKit"]
+        I2C["GPIO21 SDA<br/>GPIO22 SCL"]
+        OW["GPIO26 OneWire"]
+        HXP["GPIO16 DOUT<br/>GPIO4 CLK"]
+        I2S["GPIO32 SCK<br/>GPIO25 WS<br/>GPIO33 SD"]
+        BTN["GPIO15<br/>internal pull-up"]
+    end
+
+    subgraph I2CBUS["I2C bus (shared)"]
+        SHT["SHT30<br/>0x44<br/>temp + humidity, top"]
+        OLED["SSD1306 OLED<br/>0x3C<br/>128×64"]
+    end
+
+    subgraph OWBUS["OneWire bus (shared)"]
+        DS0["DS18B20 (index 0)<br/>middle of hive"]
+        DS1["DS18B20 (index 1)<br/>outside"]
+    end
+
+    subgraph SCALE["Scale"]
+        HX["HX711<br/>amplifier"]
+        LC["4 × 50 kg<br/>load cells"]
+    end
+
+    MIC["I2S MEMS mic<br/>L/R → GND (left channel)"]
+    PB["Push button<br/>to GND"]
+
+    I2C --- SHT
+    I2C --- OLED
+    OW --- DS0
+    OW --- DS1
+    HXP --- HX
+    HX --- LC
+    I2S --- MIC
+    BTN --- PB
+```
+
+The two DS18B20 sensors share one bus. Which one counts as "middle" and which as
+"outside" can be swapped with a switch in Home Assistant.
+
+### Data flow
+
+```mermaid
+flowchart LR
+    S["Sensors"] --> ESP["ESP32<br/>(ESPHome)"]
+    ESP -- "every 10 min,<br/>or on weight drop" --> BEEP["BEEP<br/>api.beep.nl"]
+    ESP -- "ESPHome API (live)" --> HA["Home Assistant"]
+    ESP --> OLED["OLED display"]
+    ESP -. "fallback WiFi network<br/>+ setup page" .-> PHONE["Phone / laptop<br/>(WiFi setup)"]
+```
+
+## Getting started
+
+You need Python 3 and git. The build tools (ESPHome, which brings PlatformIO and
+esptool) are listed in `requirements.txt`.
+
+1. Create a virtual environment and install the tools:
+
+   ```sh
+   python3 -m venv .env
+   .env/bin/pip install -r requirements.txt
+   ```
+
+2. Create a secrets file for the hive from the example and fill in the values:
+
+   ```sh
+   cp secrets/secrets_example.yaml secrets/secrets_<owner>_<n>.yaml
+   ```
+
+   Every file in `secrets/` except the example is ignored by git.
+
+3. Select that file in `rigg-7.yaml` (the `!include` under `substitutions:`).
+
+4. Build and flash. The first time, connect the ESP32 over USB; later updates
+   can go over WiFi (OTA):
+
+   ```sh
+   .env/bin/esphome run rigg-7.yaml
+   ```
+
+   `.env/bin/esphome config rigg-7.yaml` only validates the configuration, and
+   `.env/bin/esphome logs rigg-7.yaml` shows the rig's log.
+
+5. Calibrate the scale (see below).
+
+## How it works
+
+- Measurements are uploaded to BEEP every 10 minutes by default. The interval
+  can be changed in Home Assistant.
+- If the rig can't connect to a known WiFi network, it opens its own fallback
+  network. Its setup page (the captive portal) is used to enter WiFi details.
+- Tare, calibration and other settings are stored on the device and
+  survive firmware updates.
+
+## Calibrating the scale
+
+Done on the rig's web page (`http://<node_name>.local`) or in Home Assistant.
+No firmware build needed. You need one or two known weights.
+
+1. Turn on **Unlock Calibration (5 min)**.
+2. Empty scale → press **Calibrate Zero**.
+3. Enter the first known weight in **Calibration Weight 1 (kg)**, put it on the
+   scale, wait ~15 s for a new reading → press **Calibrate Weight 1**.
+4. Optional, for better accuracy: the same with a heavier weight using
+   **Calibration Weight 2 (kg)** and **Calibrate Weight 2**.
+5. Check **Calibration Status**, then **tare** the scale again.
+
+Known raw values can also be typed directly into **Calibration Raw 0/1/2**.
+Setting a calibration weight to 0 disables that point. Until the scale has at
+least 2 points it reports no weight (the display shows "--").
