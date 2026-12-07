@@ -37,6 +37,9 @@ resolved or decided.
   values before updating, and set them again afterwards. Tare, Dallas swap and
   Mic Gain are kept. Home Assistant entity IDs change too (dashboards and
   automations that use them need updating); history stays under the old IDs.
+- **Volume (dB) drops after the update.** The microphone's DC offset is now
+  removed before the RMS. `s_tot` is lower by a rig-specific amount from
+  then on (break in the data). Check "Sound Calibration dB" afterwards.
 - **Not tested on hardware.** All changes are compile-tested only.
 - **Re-tare deployed rigs once after updating.** Old firmware could store a
   tare temperature of 0.0 °C by mistake; it can't be told apart from a real one.
@@ -49,9 +52,6 @@ resolved or decided.
   reading since the last upload, per band. A single noise (car, knock) sets the
   value for a whole period. Average, or both, may describe colony activity
   better. Changes what the data means.
-- **Sound: DC offset in the volume (dB) value.** The microphone's constant
-  offset is included in the RMS, inflating the dB value by a rig-specific
-  amount. Fixing it changes the level of the data (break in continuity).
 - **Swarm alarm behaviour.** The rig only sends an extra upload (max one per
   cycle) when the weight drops; any actual alarm must be configured in BEEP
   (alert rules). It also triggers on inspections and harvests.

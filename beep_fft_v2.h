@@ -1,3 +1,4 @@
+#pragma once
 #include "esphome.h"
 #include "arduinoFFT.h"
 #include <driver/i2s_std.h>
@@ -111,11 +112,17 @@ void run_fft_analysis(float mic_gain, float db_offset) {
   }
   read_failures = 0;
 
-  double sum_squares = 0;
-
-  // 2. Apply gain from the HA slider and fill the FFT vector
+  // 2. Remove the microphone's DC offset (the buffer's mean), so it doesn't
+  //    inflate the RMS. Then apply the gain and fill the FFT vector.
+  int64_t sum_raw = 0;
   for (int i = 0; i < SAMPLES; i++) {
-    float sample = (float) (i2s_raw_sample[i] >> 14) * mic_gain;
+    sum_raw += i2s_raw_sample[i] >> 14;
+  }
+  float dc_offset = (float) sum_raw / SAMPLES;
+
+  double sum_squares = 0;
+  for (int i = 0; i < SAMPLES; i++) {
+    float sample = ((float) (i2s_raw_sample[i] >> 14) - dc_offset) * mic_gain;
     vReal[i] = sample;
     vImag[i] = 0.0f;
     sum_squares += (double) sample * sample;
