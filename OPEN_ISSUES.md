@@ -44,7 +44,8 @@ resolved or decided.
 ## Waiting for a decision
 
 - **Temperature compensation factor (0.01 kg/°C).** Was it measured? If not,
-  consider starting at 0 until it has been. *(Team is checking.)*
+  consider starting at 0 until it has been. *(Team is checking.)* Can now be
+  measured with Auto Temp Cal.
 - **Sound: peak hold or average?** Each value sent to BEEP is the highest
   reading since the last upload, per band. A single noise (car, knock) sets the
   value for a whole period. Average, or both, may describe colony activity
@@ -88,6 +89,12 @@ resolved or decided.
   actually starts after ~60 s rather than 30 s.
 - The entity "Volume RMS" actually shows the peak since the last upload.
   Renaming it would reset its history in Home Assistant.
+
+### Scale (`module_scale_4x50_v2.yaml`)
+- **Auto Temp Cal is lost on reboot** (power cut, update, or WiFi down
+  > 15 min). Not saved, by choice.
+- **Auto Temp Cal ignores thermal lag.** Lagging load cells give "Unclear fit".
+- **Auto Temp Cal on live hives** (phase 2 of GitHub issue #1) is not done.
 
 ### Sound (`beep_fft_v2.h`)
 - The "dB SPL approximation" is a relative level, not calibrated dB SPL.
