@@ -32,10 +32,16 @@ sensor:
     heater_enabled: false
     temperature:
       name: "${friendly_name} Temp Top"
+      web_server:
+        sorting_group_id: grp_hive
+        sorting_weight: 2
       id: temp_Top
       accuracy_decimals: 2
     humidity:
       name: "${friendly_name} Humidity Top"
+      web_server:
+        sorting_group_id: grp_hive
+        sorting_weight: 5
       id: hum_Top
       accuracy_decimals: 1
 
@@ -71,6 +77,9 @@ sensor:
   # Dallas sensor 1: Middle of the hive
   - platform: template
     name: "${friendly_name} Temp Middle"
+    web_server:
+      sorting_group_id: grp_hive
+      sorting_weight: 3
     id: temp_middle
     # Updated only when a raw Dallas sensor reads (no own timer)
     update_interval: never
@@ -88,6 +97,9 @@ sensor:
   # Dallas sensor 2: External ambient temperature
   - platform: template
     name: "${friendly_name} Temp Ext"
+    web_server:
+      sorting_group_id: grp_hive
+      sorting_weight: 4
     id: Temp_ext
     # Updated only when a raw Dallas sensor reads (no own timer)
     update_interval: never
@@ -108,6 +120,9 @@ sensor:
 switch:
   - platform: template
     name: "${friendly_name} Swap Dallas Sensors"
+    web_server:
+      sorting_group_id: grp_device
+      sorting_weight: 5
     id: switch_swap_dallas
     icon: "mdi:swap-horizontal"
     lambda: |-

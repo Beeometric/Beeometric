@@ -20,11 +20,6 @@ resolved or decided.
 - **Hostnames changed (`_` → `-`).** The first OTA update of each deployed rig
   must target the old name or the IP address (see the comment in each secrets
   file). Home Assistant will see the rig as a new device.
-- **Test the BEEP upload on one rig.** Uploads moved from `/api/sensors_auth`
-  (with bearer token) to `/api/sensors` (key only). Verified 2026-12-04 with
-  curl using one rig's key: HTTP 201 "saved", and all 18 fields are known
-  BEEP measurement types. Still to check from a real rig: the log and the
-  sensor "BEEP Last Upload OK".
 - **The test upload of 2026-12-04 is in BEEP** (a "test" hive):
   weight 42.17 kg, t 34.5, t_i 31.2, h 62, t_1 0.0, rssi -67, s_tot 48.3 and
   made-up sound bins. Delete it in BEEP if it disturbs the data.
@@ -40,7 +35,6 @@ resolved or decided.
 - **Volume (dB) drops after the update.** The microphone's DC offset is now
   removed before the RMS. `s_tot` is lower by a rig-specific amount from
   then on (break in the data). Check "Sound Calibration dB" afterwards.
-- **Not tested on hardware.** All changes are compile-tested only.
 - **Re-tare deployed rigs once after updating.** Old firmware could store a
   tare temperature of 0.0 °C by mistake; it can't be told apart from a real one.
 
@@ -79,7 +73,6 @@ resolved or decided.
 - Weight page shows no "kg".
 - Temperature page doesn't show outside temperature or humidity.
 - The display is redrawn every 2 s even when off (extra I2C traffic).
-- GPIO15 is a strapping pin (compile warning; harmless with this wiring).
 - The WiFi setup text is static; risk of OLED burn-in if a rig is offline for days.
 
 ### BEEP upload (`module_beep_fft_v2.yaml`)
@@ -105,6 +98,4 @@ resolved or decided.
   ends up in the wrong hive in BEEP. Always double-check the line before flashing.
 
 ### Project
-- Not a git repository yet. `.gitignore` files are in place (`.env/`,
-  `.esphome/`, and all of `secrets/` except the example).
 - No automated tests (config validation per hive, secrets checks).

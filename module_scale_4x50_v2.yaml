@@ -70,6 +70,9 @@ sensor:
   # Raw HX711 reading (median-filtered, not converted to kg)
   - platform: hx711
     name: "${friendly_name} Weight Raw"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 8
     id: hx711_raw
     dout_pin: GPIO16
     clk_pin: GPIO4
@@ -110,6 +113,9 @@ sensor:
   # Updated only when a new reading arrives (every 15 s).
   - platform: template
     name: "${friendly_name} Weight"
+    web_server:
+      sorting_group_id: grp_hive
+      sorting_weight: 1
     id: hive_weight
     unit_of_measurement: kg
     state_class: measurement
@@ -130,6 +136,9 @@ text_sensor:
   # Shows whether the scale is calibrated, and with how many points
   - platform: template
     name: "${friendly_name} Calibration Status"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 2
     id: calibration_status
     entity_category: diagnostic
     update_interval: 60s
@@ -142,6 +151,9 @@ text_sensor:
 
   - platform: template
     name: "${friendly_name} Auto Temp Cal Status"
+    web_server:
+      sorting_group_id: grp_tempcomp
+      sorting_weight: 2
     id: auto_temp_cal_status
     entity_category: diagnostic
     icon: "mdi:thermometer-check"
@@ -170,6 +182,9 @@ interval:
 number:
   - platform: template
     name: "${friendly_name} Temp Compensation"
+    web_server:
+      sorting_group_id: grp_tempcomp
+      sorting_weight: 4
     id: temp_comp_factor
     min_value: -0.20
     max_value: 0.20
@@ -182,6 +197,9 @@ number:
   # --- Calibration: known weights (kg). 0 = point not used. ---
   - platform: template
     name: "${friendly_name} Calibration Weight 1 (kg)"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 4
     id: cal_kg_1_number
     entity_category: config
     mode: box
@@ -199,6 +217,9 @@ number:
 
   - platform: template
     name: "${friendly_name} Calibration Weight 2 (kg)"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 6
     id: cal_kg_2_number
     entity_category: config
     mode: box
@@ -217,6 +238,9 @@ number:
   # --- Calibration: stored raw values. Set by the Calibrate buttons, or typed in. ---
   - platform: template
     name: "${friendly_name} Calibration Raw 0"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 9
     id: cal_raw_0_number
     entity_category: config
     mode: box
@@ -233,6 +257,9 @@ number:
 
   - platform: template
     name: "${friendly_name} Calibration Raw 1"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 10
     id: cal_raw_1_number
     entity_category: config
     mode: box
@@ -249,6 +276,9 @@ number:
 
   - platform: template
     name: "${friendly_name} Calibration Raw 2"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 11
     id: cal_raw_2_number
     entity_category: config
     mode: box
@@ -355,6 +385,9 @@ script:
 switch:
   - platform: template
     name: "${friendly_name} Unlock Tare (10s)"
+    web_server:
+      sorting_group_id: grp_tare
+      sorting_weight: 1
     id: unlock_tare
     icon: "mdi:lock-open-alert"
     optimistic: true
@@ -365,6 +398,9 @@ switch:
 
   - platform: template
     name: "${friendly_name} Unlock Calibration (5 min)"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 1
     id: unlock_calibration
     icon: "mdi:lock-open-variant"
     entity_category: config
@@ -378,6 +414,9 @@ switch:
   # Auto Temp Cal: on = new session. Off after a reboot.
   - platform: template
     name: "${friendly_name} Auto Temp Cal (Static Load)"
+    web_server:
+      sorting_group_id: grp_tempcomp
+      sorting_weight: 1
     id: auto_temp_cal
     icon: "mdi:thermometer-auto"
     entity_category: config
@@ -393,6 +432,9 @@ switch:
 button:
   - platform: template
     name: "${friendly_name} Tare"
+    web_server:
+      sorting_group_id: grp_tare
+      sorting_weight: 2
     id: tare_button
     icon: "mdi:scale-balance"
     on_press:
@@ -408,6 +450,9 @@ button:
 
   - platform: template
     name: "${friendly_name} Calibrate Zero"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 3
     id: calibrate_zero_button
     icon: "mdi:numeric-0-box-outline"
     entity_category: config
@@ -418,6 +463,9 @@ button:
 
   - platform: template
     name: "${friendly_name} Calibrate Weight 1"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 5
     id: calibrate_weight_1_button
     icon: "mdi:numeric-1-box-outline"
     entity_category: config
@@ -428,6 +476,9 @@ button:
 
   - platform: template
     name: "${friendly_name} Calibrate Weight 2"
+    web_server:
+      sorting_group_id: grp_cal
+      sorting_weight: 7
     id: calibrate_weight_2_button
     icon: "mdi:numeric-2-box-outline"
     entity_category: config
@@ -439,6 +490,9 @@ button:
   # Applies a Ready suggestion and ends the session. Needs Unlock Calibration.
   - platform: template
     name: "${friendly_name} Apply Temp Comp Suggestion"
+    web_server:
+      sorting_group_id: grp_tempcomp
+      sorting_weight: 3
     id: apply_temp_comp_button
     icon: "mdi:thermometer-check"
     entity_category: config

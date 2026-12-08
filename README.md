@@ -2,7 +2,7 @@
 
 A sensor rig that monitors honey bee hives. It measures hive weight, temperature,
 humidity and sound, and sends the data to the [BEEP](https://beep.nl) platform
-and to Home Assistant.
+and, optionally, to Home Assistant.
 
 The firmware is built with [ESPHome](https://esphome.io).
 
@@ -136,6 +136,8 @@ You need Python 3 and git.
 
 7. Calibrate the scale and the temperature compensation (below).
 
+8. Optional: add the rig to Home Assistant (below).
+
 ## How it works
 
 - Measurements are uploaded to BEEP every 10 minutes by default. The interval
@@ -144,6 +146,35 @@ You need Python 3 and git.
   network. Its setup page (the captive portal) is used to enter WiFi details.
 - Tare, calibration and other settings are stored on the device and
   survive firmware updates.
+
+## Adding the rig to Home Assistant (optional)
+
+Home Assistant is not required: the rig uploads to BEEP on its own. Add it
+if you want live values, history graphs, and the settings (send interval,
+swarm alarm, calibration) in Home Assistant.
+
+You need the rig on WiFi (step 6 above), on a network Home Assistant can
+reach, and the `api_key` from the rig's secrets file.
+
+1. In Home Assistant, open **Settings → Devices & services**.
+2. If the rig shows up under **Discovered** as `<node_name>`, press **Add**
+   (or **Configure**). Otherwise press **Add integration**, choose **ESPHome**
+   and enter the host `<node_name>.local` (or the rig's IP address), port
+   `6053`.
+3. When asked for the encryption key, paste the `api_key` value from
+   `secrets/secrets_<owner>_<n>.yaml` (without the quotes).
+4. Pick an area. The rig appears as a device named `<hive_name>` with its
+   sensors, settings and buttons.
+
+Good to know:
+
+- The ESPHome integration is built into Home Assistant; the ESPHome
+  add-on/dashboard is not needed.
+- If `api_key` changes, Home Assistant asks for the new key
+  (**Reconfigure** on the ESPHome entry). If `node_name` changes, Home
+  Assistant sees a new device and the old history stays on the old one.
+- If the rig can't be found by name, use its IP address (shown in the
+  router's list of connected devices).
 
 ## Calibrating the scale
 

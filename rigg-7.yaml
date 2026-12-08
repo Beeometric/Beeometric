@@ -11,7 +11,7 @@
 
 # --- SELECT HIVE HERE ---
 substitutions:
-  <<: !include secrets/secrets_laven_1.yaml
+  <<: !include secrets/secrets_<NAME>.yaml
   # The modules use friendly_name, the secrets files call it hive_name
   friendly_name: ${hive_name}
 
