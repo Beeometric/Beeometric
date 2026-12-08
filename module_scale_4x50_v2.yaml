@@ -18,6 +18,7 @@
 #   With fewer than 2 points the rig is uncalibrated: no weight is reported.
 # - Taring is done by the script tare_scale, used by both the HA button
 #   and the long press on the display button.
+# - Auto Temp Cal suggests "Temp Compensation" (see README).
 # =================================================================
 
 esphome:
@@ -96,6 +97,14 @@ sensor:
     on_value:
       then:
         - component.update: hive_weight
+        # Auto Temp Cal: collect readings
+        - if:
+            condition:
+              switch.is_on: auto_temp_cal
+            then:
+              - lambda: |-
+                  float t = id(Temp_ext).has_state() ? id(Temp_ext).state : NAN;
+                  scale_cal::temp_drift().add_reading(t, x);
 
   # Final hive weight: tared and temperature compensated.
   # Updated only when a new reading arrives (every 15 s).
@@ -130,6 +139,33 @@ text_sensor:
       char buf[64];
       snprintf(buf, sizeof(buf), "Calibrated, %d points (%.3f g/count)", f.points, f.k * 1000.0);
       return std::string(buf);
+
+  - platform: template
+    name: "${friendly_name} Auto Temp Cal Status"
+    id: auto_temp_cal_status
+    entity_category: diagnostic
+    icon: "mdi:thermometer-check"
+    update_interval: never
+    lambda: 'return scale_cal::temp_drift_status(id(auto_temp_cal).state);'
+
+# =================================================================
+# AUTO TEMP CAL: one sample every 10 min
+# =================================================================
+interval:
+  - interval: 10min
+    then:
+      - if:
+          condition:
+            switch.is_on: auto_temp_cal
+          then:
+            - lambda: |-
+                using S = scale_cal::TempDrift::Sample;
+                S res = scale_cal::temp_drift().take_sample();
+                if (res == S::INVALID) ESP_LOGW("auto_temp_cal", "No valid weight/temperature in the last period - sample skipped");
+                if (res == S::SPIKE) ESP_LOGW("auto_temp_cal", "Weight jumped more than %.2f kg - sample rejected", scale_cal::TempDrift::SPIKE_KG);
+                if (res == S::RESTARTED) ESP_LOGW("auto_temp_cal", "Load changed - session restarted");
+            - component.update: auto_temp_cal_status
+            - lambda: 'ESP_LOGI("auto_temp_cal", "%s", id(auto_temp_cal_status).state.c_str());'
 
 number:
   - platform: template
@@ -287,6 +323,16 @@ script:
       - component.update: cal_kg_1_number
       - component.update: cal_kg_2_number
       - component.update: calibration_status
+      # Restart Auto Temp Cal: its data uses the old calibration
+      - if:
+          condition:
+            switch.is_on: auto_temp_cal
+          then:
+            - lambda: 'scale_cal::temp_drift().reset();'
+            - component.update: auto_temp_cal_status
+            - logger.log:
+                level: WARN
+                format: "Auto Temp Cal restarted: the weight calibration changed"
       - lambda: |-
           auto f = scale_cal::fit(id(cal_raw_0), id(cal_raw_1), id(cal_kg_1), id(cal_raw_2), id(cal_kg_2));
           if (f.ok) {
@@ -328,6 +374,21 @@ switch:
       - script.execute: calibration_lock_timer
     on_turn_off:
       - script.stop: calibration_lock_timer
+
+  # Auto Temp Cal: on = new session. Off after a reboot.
+  - platform: template
+    name: "${friendly_name} Auto Temp Cal (Static Load)"
+    id: auto_temp_cal
+    icon: "mdi:thermometer-auto"
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    on_turn_on:
+      - lambda: 'scale_cal::temp_drift().reset();'
+      - component.update: auto_temp_cal_status
+      - logger.log: "Auto Temp Cal started: keep a constant load on the scale for 1-2 days"
+    on_turn_off:
+      - component.update: auto_temp_cal_status
 
 button:
   - platform: template
@@ -374,3 +435,31 @@ button:
       - script.execute:
           id: capture_calibration_point
           point: 2
+
+  # Applies a Ready suggestion and ends the session. Needs Unlock Calibration.
+  - platform: template
+    name: "${friendly_name} Apply Temp Comp Suggestion"
+    id: apply_temp_comp_button
+    icon: "mdi:thermometer-check"
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            lambda: |-
+              if (!id(unlock_calibration).state) {
+                ESP_LOGW("auto_temp_cal", "Locked: turn on 'Unlock Calibration' first");
+                return false;
+              }
+              auto r = scale_cal::temp_drift().result();
+              if (r.state != scale_cal::TempDrift::State::READY) {
+                ESP_LOGW("auto_temp_cal", "No suggestion ready: %s", id(auto_temp_cal_status).state.c_str());
+                return false;
+              }
+              float factor = roundf(r.factor * 1000.0f) / 1000.0f;  // number's step
+              auto call = id(temp_comp_factor).make_call();
+              call.set_value(factor);
+              call.perform();
+              ESP_LOGI("auto_temp_cal", "Temp Compensation set to %.3f kg/°C", factor);
+              return true;
+          then:
+            - switch.turn_off: auto_temp_cal

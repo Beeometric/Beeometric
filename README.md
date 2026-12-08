@@ -81,37 +81,60 @@ flowchart LR
 
 ## Getting started
 
-You need Python 3 and git. The build tools (ESPHome, which brings PlatformIO and
-esptool) are listed in `requirements.txt`.
+You need Python 3 and git.
 
-1. Create a virtual environment and install the tools:
+1. Get the code:
+
+   ```sh
+   git clone https://github.com/Lambipapp/OpenHive.git
+   cd OpenHive
+   ```
+
+2. Create a virtual environment, activate it and install the tools:
 
    ```sh
    python3 -m venv .env
-   .env/bin/pip install -r requirements.txt
+   source .env/bin/activate        # Windows: .env\Scripts\activate
+   pip install -r requirements.txt
    ```
 
-2. Create a secrets file for the hive from the example and fill in the values:
+   Activate it again in every new terminal.
+
+3. Create a secrets file for the hive and fill it in:
 
    ```sh
    cp secrets/secrets_example.yaml secrets/secrets_<owner>_<n>.yaml
    ```
 
-   Every file in `secrets/` except the example is ignored by git.
+   | Key | Value |
+   |---|---|
+   | `api_key` | `openssl rand -base64 32` |
+   | `ota_pass` | Password for WiFi updates |
+   | `beep_key` | Device key from the BEEP app |
+   | `node_name` | Hostname: lowercase, digits, dashes |
+   | `hive_name` | Name in Home Assistant and on the display |
 
-3. Select that file in `rigg-7.yaml` (the `!include` under `substitutions:`).
+   For a rig already in use, keep its current names, or its saved settings
+   are lost. Files in `secrets/` are not committed.
 
-4. Build and flash. The first time, connect the ESP32 over USB; later updates
-   can go over WiFi (OTA):
+4. Select the file in `rigg-7.yaml` (the `!include` line). Check it before
+   every flash, or the rig gets another hive's identity.
+
+5. Build and flash:
 
    ```sh
-   .env/bin/esphome run rigg-7.yaml
+   esphome config rigg-7.yaml   # validate only
+   esphome run rigg-7.yaml
    ```
 
-   `.env/bin/esphome config rigg-7.yaml` only validates the configuration, and
-   `.env/bin/esphome logs rigg-7.yaml` shows the rig's log.
+   The first build takes several minutes. The first flash must be over USB
+   (on Linux you need the `dialout` group, `uucp` on Arch); later ones can go
+   over WiFi. `esphome logs rigg-7.yaml` shows the log.
 
-5. Calibrate the scale (see below).
+6. Connect to the "`<hive_name>` Fallback" WiFi and enter your WiFi details
+   on the page that opens (or `http://192.168.4.1`).
+
+7. Calibrate the scale and the temperature compensation (below).
 
 ## How it works
 
@@ -138,3 +161,26 @@ No firmware build needed. You need one or two known weights.
 Known raw values can also be typed directly into **Calibration Raw 0/1/2**.
 Setting a calibration weight to 0 disables that point. Until the scale has at
 least 2 points it reports no weight (the display shows "--").
+
+## Calibrating the temperature compensation (Auto Temp Cal)
+
+Load cells drift with temperature; **Temp Compensation** (kg/°C) corrects it.
+Measure it before a hive goes on the scale:
+
+1. Calibrate the weight first.
+2. Put a constant load on the scale, in the shade, where nothing touches it.
+   Use something that doesn't soak up water (e.g. stones in a plastic bag).
+3. Turn on **Auto Temp Cal (Static Load)**.
+4. Wait 24–48 h until **Auto Temp Cal Status** shows `Ready: …`.
+5. Turn on **Unlock Calibration** and press **Apply Temp Comp Suggestion**.
+
+`Ready` needs 6 h of data, a 5 °C temperature swing and a clear (or
+negligible) drift. Other states:
+
+- `Collecting`: not enough data yet.
+- `Unclear fit`: weight doesn't follow temperature. Mount the outside sensor
+  by the load cells and start again.
+- `Out of range`: over ±0.20 kg/°C. Check the hardware.
+
+Short bumps are ignored. Moving the load, changing the weight calibration or
+a reboot starts the session over.
