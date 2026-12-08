@@ -42,6 +42,9 @@ binary_sensor:
   # Result of the last BEEP upload (for troubleshooting)
   - platform: template
     name: "${friendly_name} BEEP Last Upload OK"
+    web_server:
+      sorting_group_id: grp_beep
+      sorting_weight: 4
     id: beep_last_send_ok
     entity_category: diagnostic
 
@@ -49,53 +52,89 @@ sensor:
   # FFT BINS
   - platform: template
     name: "${friendly_name} Volume RMS"
+    web_server:
+      sorting_group_id: grp_hive
+      sorting_weight: 6
     id: volume_rms
     unit_of_measurement: "dB"
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 1"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 1
     id: bin_1
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 2"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 2
     id: bin_2
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 3"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 3
     id: bin_3
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 4"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 4
     id: bin_4
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 5"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 5
     id: bin_5
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 6"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 6
     id: bin_6
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 7"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 7
     id: bin_7
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 8"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 8
     id: bin_8
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 9"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 9
     id: bin_9
     accuracy_decimals: 3
   - platform: template
     name: "${friendly_name} Bin 10"
+    web_server:
+      sorting_group_id: grp_bins
+      sorting_weight: 10
     id: bin_10
     accuracy_decimals: 3
 
 number:
   - platform: template
     name: "${friendly_name} Mic Gain"
+    web_server:
+      sorting_group_id: grp_sound
+      sorting_weight: 1
     id: mic_gain
     min_value: 0.1
     max_value: 20.0
@@ -106,6 +145,9 @@ number:
     
   - platform: template
     name: "${friendly_name} Sound Calibration dB"
+    web_server:
+      sorting_group_id: grp_sound
+      sorting_weight: 2
     id: db_offset
     min_value: -100.0
     max_value: 100.0
@@ -116,6 +158,9 @@ number:
 
   - platform: template
     name: "${friendly_name} Send Interval"
+    web_server:
+      sorting_group_id: grp_beep
+      sorting_weight: 1
     id: send_interval
     min_value: 1
     max_value: 1440
@@ -128,6 +173,9 @@ number:
   # New slider for the swarm alarm threshold (weight drop)
   - platform: template
     name: "${friendly_name} Swarm Alarm Sensitivity"
+    web_server:
+      sorting_group_id: grp_beep
+      sorting_weight: 2
     id: alarm_threshold
     min_value: 0.1
     max_value: 5.0
@@ -140,6 +188,9 @@ number:
 button:
   - platform: template
     name: "${friendly_name} Send to BEEP"
+    web_server:
+      sorting_group_id: grp_beep
+      sorting_weight: 3
     id: send_button
     on_press:
       then:

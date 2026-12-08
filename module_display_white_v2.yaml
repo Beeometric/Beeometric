@@ -36,6 +36,9 @@ binary_sensor:
     pin: { number: GPIO15, inverted: true, mode: INPUT_PULLUP }
     id: display_button
     name: "${friendly_name} Menu Button"
+    web_server:
+      sorting_group_id: grp_device
+      sorting_weight: 4
     on_click:
       # SHORT PRESS (Less than 2 seconds): Wakes the display and pages through as usual
       - min_length: 50ms
