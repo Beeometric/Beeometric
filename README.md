@@ -92,7 +92,7 @@ You need Python 3 and git.
 1. Get the code:
 
    ```sh
-   git clone https://github.com/Lambipapp/Beeometric.git
+   git clone https://github.com/Beeometric/Beeometric.git
    cd Beeometric
    ```
 
