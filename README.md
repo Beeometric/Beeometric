@@ -1,8 +1,14 @@
-# Beesensor Rig
+# Beeometric
 
-A sensor rig that monitors honey bee hives. It measures hive weight, temperature,
-humidity and sound, and sends the data to the [BEEP](https://beep.nl) platform
-and, optionally, to Home Assistant.
+*Biometrics for your beehive.*
+
+**Beeometric** (pronounced "bee-oh-metric") is a play on *biometric*, the
+measuring of living things. Here the living thing is a bee colony.
+
+Beeometric is a DIY sensor rig for honey bee hives that you build yourself from
+off-the-shelf parts. It measures hive weight, temperature, humidity and sound,
+and sends the data to the [BEEP](https://beep.nl) platform and, optionally, to
+Home Assistant.
 
 The firmware is built with [ESPHome](https://esphome.io).
 
@@ -86,8 +92,8 @@ You need Python 3 and git.
 1. Get the code:
 
    ```sh
-   git clone https://github.com/Lambipapp/OpenHive.git
-   cd OpenHive
+   git clone https://github.com/Lambipapp/Beeometric.git
+   cd Beeometric
    ```
 
 2. Create a virtual environment, activate it and install the tools:
@@ -215,3 +221,11 @@ negligible) drift. Other states:
 
 Short bumps are ignored. Moving the load, changing the weight calibration or
 a reboot starts the session over.
+
+## Disclaimer
+
+> [!NOTE]
+> *Beeometric is an independent DIY project. It is not affiliated with,
+> endorsed by or supported by BEEP or the BEEP foundation in any way. It only
+> uses BEEP's public API to upload measurements. For questions about this rig,
+> open an issue here rather than contacting BEEP.*
